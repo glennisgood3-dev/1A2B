@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1A2B - 即時雙人對戰</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root {
+            --primary-bg: rgb(4, 9, 19);
+            --secondary-bg: rgb(6, 12, 25);
+            --tertiary-bg: rgb(8, 15, 30);
+            --card-bg: rgba(255, 255, 255, 0.05);
+            --text-primary: rgb(255, 255, 255);
+            --text-secondary: rgba(255, 255, 255, 0.7);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --accent-blue: #4A90E2;
+            --accent-green: #28a745;
+            --accent-red: #dc3545;
+            --border-radius: 8px;
+            --transition: all 0.3s ease;
+            --shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, var(--primary-bg) 0%, var(--secondary-bg) 50%, var(--tertiary-bg) 100%);
+            background-size: 400% 400%;
+            animation: gradientShift 12s ease infinite;
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        @keyframes gradientShift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        .container {
+            max-width: min(95vw, 1200px);
+            margin: 0 auto;
+            padding: 1rem;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: clamp(2rem, 6vw, 3.5rem);
+            font-weight: bold;
+            background: linear-gradient(45deg, var(--accent-blue), #6BB6FF, #87CEEB);
+            background-size: 200% 200%;
+            animation: titleGlow 3s ease-in-out infinite alternate;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 2rem;
+            text-shadow: 0 0 20px rgba(74, 144, 226, 0.5);
+        }
+
+        @keyframes titleGlow {
+            0% { background-position: 0% 50%; }
+            100% { background-position: 100% 50%; }
+        }
+
+        .screen {
+            display: none;
+            animation: fadeIn 0.5s ease-in-out;
+        }
+
+        .screen.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+            backdrop-filter: blur(10px);
+            box-shadow: var(--shadow);
+        }
+
+        .btn {
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            border: none;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            transition: var(--transition);
+            text-decoration: none;
+            display: inline-block;
+            text-align: center;
+            min-height: 44px;
+            min-width: 44px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-blue), #6BB6FF);
+            color: white;
+            box-shadow: 0 4px 15px rgba(74, 144, 226, 0.3);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(74, 144, 226, 0.4);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, var(--accent-green), #34ce57);
+            color: white;
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, var(--accent-red), #e74c3c);
+            color: white;
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .input-group {
+            margin-bottom: 1rem;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .input-group input, .input-group select {
+            width: 100%;
+            padding: 0.75rem;
+            font-size: 1rem;
+            border: 2px solid var(--border-color);
+            border-radius: var(--border-radius);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            transition: var(--transition);
+        }
+
+        .input-group input:focus, .input-group select:focus {
+            outline: none;
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 20px rgba(74, 144, 226, 0.3);
+        }
+
+        .input-group input::placeholder {
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .game-board {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 0.5rem;
+            max-width: min(90vw, 400px);
+            margin: 1rem auto;
+            padding: 1rem;
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            border: 2px solid var(--border-color);
+        }
+
+        .marble-slot {
+            aspect-ratio: 1;
+            border: 2px solid var(--border-color);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: var(--transition);
+            min-height: 40px;
+            position: relative;
+        }
+
+        .marble-slot:hover {
+            border-color: var(--accent-blue);
+            transform: scale(1.05);
+        }
+
+        .marble-slot.filled {
+            border-width: 3px;
+        }
+
+        .color-palette {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.75rem;
+            max-width: min(90vw, 300px);
+            margin: 1rem auto;
+            padding: 1rem;
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+        }
+
+        .color-option {
+            aspect-ratio: 1;
+            border: 3px solid var(--border-color);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: var(--transition);
+            min-height: 50px;
+            position: relative;
+        }
+
+        .color-option:hover {
+            transform: scale(1.1);
+            border-color: white;
+        }
+
+        .color-option.selected {
+            border-color: white;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+        }
+
+        .color-red { background: #dc3545; }
+        .color-orange { background: #fd7e14; }
+        .color-yellow { background: #ffc107; }
+        .color-green { background: #28a745; }
+        .color-blue { background: #007bff; }
+        .color-purple { background: #6f42c1; }
+
+        .history-section {
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 1rem 0;
+        }
+
+        .guess-entry {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.75rem;
+            margin-bottom: 0.5rem;
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            border: 1px solid var(--border-color);
+        }
+
+        .guess-colors {
+            display: flex;
+            gap: 0.25rem;
+        }
+
+        .guess-marble {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 1px solid var(--border-color);
+        }
+
+        .guess-result {
+            font-weight: bold;
+            font-size: 1.1rem;
+            color: var(--accent-blue);
+        }
+
+        .player-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding: 1rem;
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+        }
+
+        .turn-indicator {
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-align: center;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: var(--border-radius);
+            background: var(--card-bg);
+            border: 2px solid var(--accent-blue);
+        }
+
+        .timer {
+            font-size: 2rem;
+            font-weight: bold;
+            text-align: center;
+            color: var(--accent-red);
+            margin: 1rem 0;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-content {
+            background: var(--secondary-bg);
+            padding: 2rem;
+            border-radius: var(--border-radius);
+            max-width: min(90vw, 500px);
+            width: 100%;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+        }
+
+        .status-message {
+            text-align: center;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: var(--border-radius);
+            font-weight: 600;
+        }
+
+        .status-waiting {
+            background: rgba(255, 193, 7, 0.2);
+            border: 1px solid #ffc107;
+            color: #ffc107;
+        }
+
+        .status-playing {
+            background: rgba(40, 167, 69, 0.2);
+            border: 1px solid var(--accent-green);
+            color: var(--accent-green);
+        }
+
+        .status-error {
+            background: rgba(220, 53, 69, 0.2);
+            border: 1px solid var(--accent-red);
+            color: var(--accent-red);
+        }
+
+        .room-status {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+
+        .player-status {
+            padding: 1rem;
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            text-align: center;
+        }
+
+        .player-status.ready {
+            border: 2px solid var(--accent-green);
+        }
+
+        .player-status.not-ready {
+            border: 2px solid var(--accent-red);
+        }
+
+        @media (min-width: 768px) {
+            .container {
+                padding: 2rem;
+            }
+
+            .game-board {
+                max-width: min(80vw, 600px);
+                gap: 0.75rem;
+            }
+
+            .marble-slot {
+                min-height: 60px;
+            }
+
+            .color-palette {
+                max-width: min(80vw, 400px);
+                gap: 1rem;
+            }
+
+            .color-option {
+                min-height: 70px;
+            }
+
+            .guess-marble {
+                width: 30px;
+                height: 30px;
+            }
+        }
+
+        @media (min-width: 1024px) {
+            .game-board {
+                max-width: min(70vw, 800px);
+                gap: 1rem;
+            }
+
+            .marble-slot {
+                min-height: 80px;
+            }
+
+            .color-palette {
+                max-width: min(70vw, 500px);
+            }
+
+            .color-option {
+                min-height: 90px;
+            }
+        }
+
+        .rules-content {
+            line-height: 1.6;
+        }
+
+        .rules-content h3 {
+            color: var(--accent-blue);
+            margin: 1rem 0 0.5rem 0;
+        }
+
+        .rules-content ul {
+            margin-left: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .wager-options {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+
+        .wager-option {
+            padding: 1rem;
+            background: var(--card-bg);
+            border: 2px solid var(--border-color);
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+        }
+
+        .wager-option:hover {
+            border-color: var(--accent-blue);
+        }
+
+        .wager-option.selected {
+            border-color: var(--accent-blue);
+            background: rgba(74, 144, 226, 0.2);
+        }
+
+        .game-mode-selector {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+
+        .mode-option {
+            padding: 1rem;
+            background: var(--card-bg);
+            border: 2px solid var(--border-color);
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+        }
+
+        .mode-option:hover {
+            border-color: var(--accent-blue);
+        }
+
+        .mode-option.selected {
+            border-color: var(--accent-blue);
+            background: rgba(74, 144, 226, 0.2);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>1A2B 即時對戰</h1>
+
+        <!-- Main Menu Screen -->
+        <div id="main-menu" class="screen active">
+            <div class="card">
+                <h2 style="text-align: center; margin-bottom: 2rem;">選擇遊戲模式</h2>
+                
+                <div class="input-group">
+                    <label for="player-name">玩家名稱</label>
+                    <input type="text" id="player-name" placeholder="輸入你的名稱" maxlength="20">
+                </div>
+
+                <div style="display: grid; gap: 1rem;">
+                    <button class="btn btn-primary" onclick="startMatchmaking()">
+                        🎯 自動配對
+                    </button>
+                    
+                    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem;">
+                        <input type="text" id="room-code" placeholder="輸入房間代碼" maxlength="10">
+                        <button class="btn btn-success" onclick="joinPrivateRoom()">
+                            🏠 加入房間
+                        </button>
+                    </div>
+                    
+                    <button class="btn btn-success" onclick="createPrivateRoom()">
+                        ➕ 創建私人房間
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Waiting Screen -->
+        <div id="waiting-screen" class="screen">
+            <div class="card">
+                <div class="status-message status-waiting">
+                    <div id="waiting-message">正在尋找對手...</div>
+                    <div style="margin-top: 1rem;">
+                        <div class="spinner" style="border: 3px solid var(--border-color); border-top: 3px solid var(--accent-blue); border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+                    </div>
+                </div>
+                <button class="btn btn-danger" onclick="cancelWaiting()">取消等待</button>
+            </div>
+        </div>
+
+        <!-- Room Screen -->
+        <div id="room-screen" class="screen">
+            <div class="card">
+                <h2 style="text-align: center;">遊戲房間</h2>
+                <div id="room-info"></div>
+                <div class="room-status" id="room-status"></div>
+                <div style="text-align: center; margin-top: 1rem;">
+                    <button id="ready-btn" class="btn btn-primary" onclick="playerReady()">準備就緒</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="game-screen" class="screen">
+            <div class="player-info">
+                <div>
+                    <strong id="current-player">玩家1</strong>
+                </div>
+                <div>
+                    <span id="opponent-player">vs 玩家2</span>
+                </div>
+            </div>
+
+            <div class="turn-indicator" id="turn-indicator">
+                等待遊戲開始...
+            </div>
+
+            <div id="timer-display" class="timer" style="display: none;">
+                90
+            </div>
+
+            <div class="card">
+                <h3 style="text-align: center; margin-bottom: 1rem;">你的猜測</h3>
+                <div class="game-board" id="guess-board">
+                    <div class="marble-slot" data-index="0" onclick="selectSlot(0)"></div>
+                    <div class="marble-slot" data-index="1" onclick="selectSlot(1)"></div>
+                    <div class="marble-slot" data-index="2" onclick="selectSlot(2)"></div>
+                    <div class="marble-slot" data-index="3" onclick="selectSlot(3)"></div>
+                    <div class="marble-slot" data-index="4" onclick="selectSlot(4)"></div>
+                    <div class="marble-slot" data-index="5" onclick="selectSlot(5)"></div>
+                </div>
+
+                <div class="color-palette">
+                    <div class="color-option color-red" data-color="red" onclick="selectColor('red')"></div>
+                    <div class="color-option color-orange" data-color="orange" onclick="selectColor('orange')"></div>
+                    <div class="color-option color-yellow" data-color="yellow" onclick="selectColor('yellow')"></div>
+                    <div class="color-option color-green" data-color="green" onclick="selectColor('green')"></div>
+                    <div class="color-option color-blue" data-color="blue" onclick="selectColor('blue')"></div>
+                    <div class="color-option color-purple" data-color="purple" onclick="selectColor('purple')"></div>
+                </div>
+
+                <div style="text-align: center; margin-top: 1rem;">
+                    <button id="submit-guess" class="btn btn-primary" onclick="submitGuess()" disabled>
+                        提交猜測
+                    </button>
+                    <button class="btn btn-danger" onclick="clearGuess()" style="margin-left: 0.5rem;">
+                        清除
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 style="text-align: center; margin-bottom: 1rem;">猜測歷史</h3>
+                <div class="history-section" id="guess-history">
+                    <div style="text-align: center; color: var(--text-secondary);">
+                        還沒有猜測記錄
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="modal">
+        <div class="modal-content">
+            <h2 style="text-align: center; margin-bottom: 1rem;">遊戲規則</h2>
+            <div class="rules-content">
+                <h3>🎯 遊戲目標</h3>
+                <p>猜出對手設定的6個彈珠密碼。每個彈珠有6種顏色可選：紅、橙、黃、綠、藍、紫。</p>
+
+                <h3>🔄 遊戲流程</h3>
+                <ul>
+                    <li>玩家A先開始猜測</li>
+                    <li>每次猜測後會得到提示：xA yB</li>
+                    <li>A = 顏色和位置都正確的彈珠數量</li>
+                    <li>B = 顏色正確但位置錯誤的彈珠數量</li>
+                    <li>輪流猜測直到有人猜中（6A 0B）</li>
+                </ul>
+
+                <h3>⏱️ 遊戲模式</h3>
+                <div class="game-mode-selector">
+                    <div class="mode-option" data-mode="casual" onclick="selectGameMode('casual')">
+                        <strong>休閒模式</strong><br>
+                        <small>無時間限制</small>
+                    </div>
+                    <div class="mode-option selected" data-mode="competitive" onclick="selectGameMode('competitive')">
+                        <strong>競技模式</strong><br>
+                        <small>每回合90秒</small>
+                    </div>
+                </div>
+            </div>
+            <div style="text-align: center; margin-top: 2rem;">
+                <button class="btn btn-primary" onclick="confirmRules()">我了解規則</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Wager Modal -->
+    <div id="wager-modal" class="modal">
+        <div class="modal-content">
+            <h2 style="text-align: center; margin-bottom: 1rem;">確認下注</h2>
+            <div id="current-balance" style="text-align: center; margin-bottom: 1rem; font-size: 1.2rem;">
+                當前餘額: <span style="color: var(--accent-green);">1000</span> 點數
+            </div>
+            <div class="wager-options">
+                <div class="wager-option" data-wager="10" onclick="selectWager(10)">
+                    <strong>10 點數</strong><br>
+                    <small>新手友善</small>
+                </div>
+                <div class="wager-option selected" data-wager="25" onclick="selectWager(25)">
+                    <strong>25 點數</strong><br>
+                    <small>標準對戰</small>
+                </div>
+                <div class="wager-option" data-wager="50" onclick="selectWager(50)">
+                    <strong>50 點數</strong><br>
+                    <small>高風險</small>
+                </div>
+                <div class="wager-option" data-wager="100" onclick="selectWager(100)">
+                    <strong>100 點數</strong><br>
+                    <small>專家級</small>
+                </div>
+            </div>
+            <div style="text-align: center; margin-top: 2rem;">
+                <button class="btn btn-primary" onclick="confirmWager()">確認下注</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game End Modal -->
+    <div id="game-end-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="game-result-title" style="text-align: center; margin-bottom: 1rem;">遊戲結束</h2>
+            <div id="game-result-content"></div>
+            <div style="text-align: center; margin-top: 2rem;">
+                <button class="btn btn-primary" onclick="returnToMenu()">返回主選單</button>
+                <button class="btn btn-success" onclick="playAgain()" style="margin-left: 0.5rem;">再玩一局</button>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+
+    <script>
+        let socket;
+        let gameState = {
+            roomId: null,
+            currentGuess: new Array(6).fill(null),
+            selectedSlot: null,
+            selectedColor: null,
+            gameMode: 'competitive',
+            selectedWager: 25,
+            playerName: '',
+            isMyTurn: false,
+            timer: null,
+            timeLeft: 90
+        };
+
+        function initializeSocket() {
+            socket = io();
+
+            socket.on('connect', () => {
+                console.log('Connected to server');
+            });
+
+            socket.on('waitingForOpponent', () => {
+                showScreen('waiting-screen');
+                document.getElementById('waiting-message').textContent = '正在尋找對手...';
+            });
+
+            socket.on('gameFound', (data) => {
+                gameState.roomId = data.roomId;
+                updateRoomInfo(data.gameState);
+                showScreen('room-screen');
+            });
+
+            socket.on('playerJoined', (data) => {
+                updateRoomInfo(data.gameState);
+            });
+
+            socket.on('roomStatusUpdate', (data) => {
+                updateRoomStatus(data.gameState);
+            });
+
+            socket.on('proceedToRules', () => {
+                showModal('rules-modal');
+            });
+
+            socket.on('proceedToWager', () => {
+                showModal('wager-modal');
+            });
+
+            socket.on('gameStart', (data) => {
+                hideAllModals();
+                showScreen('game-screen');
+                updateGameState(data.gameState);
+                updateTurnIndicator(data.gameState);
+            });
+
+            socket.on('guessResult', (data) => {
+                updateGameState(data.gameState);
+                updateGuessHistory(data.guessData);
+                updateTurnIndicator(data.gameState);
+                clearCurrentGuess();
+            });
+
+            socket.on('gameEnd', (data) => {
+                updateGameState(data.gameState);
+                showGameEndModal(data.gameResult);
+            });
+
+            socket.on('playerDisconnected', (data) => {
+                alert(data.message);
+                returnToMenu();
+            });
+
+            socket.on('error', (data) => {
+                alert('錯誤: ' + data.message);
+            });
+
+            socket.on('roomFull', () => {
+                alert('房間已滿');
+                returnToMenu();
+            });
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(screen => {
+                screen.classList.remove('active');
+            });
+            document.getElementById(screenId).classList.add('active');
+        }
+
+        function showModal(modalId) {
+            document.getElementById(modalId).classList.add('active');
+        }
+
+        function hideModal(modalId) {
+            document.getElementById(modalId).classList.remove('active');
+        }
+
+        function hideAllModals() {
+            document.querySelectorAll('.modal').forEach(modal => {
+                modal.classList.remove('active');
+            });
+        }
+
+        function startMatchmaking() {
+            const playerName = document.getElementById('player-name').value.trim();
+            if (!playerName) {
+                alert('請輸入玩家名稱');
+                return;
+            }
+
+            gameState.playerName = playerName;
+            socket.emit('joinGame', { name: playerName });
+        }
+
+        function joinPrivateRoom() {
+            const playerName = document.getElementById('player-name').value.trim();
+            const roomCode = document.getElementById('room-code').value.trim();
+            
+            if (!playerName) {
+                alert('請輸入玩家名稱');
+                return;
+            }
+            
+            if (!roomCode) {
+                alert('請輸入房間代碼');
+                return;
+            }
+
+            gameState.playerName = playerName;
+            socket.emit('joinPrivateRoom', { 
+                roomCode: roomCode,
+                playerData: { name: playerName }
+            });
+        }
+
+        function createPrivateRoom() {
+            const playerName = document.getElementById('player-name').value.trim();
+            if (!playerName) {
+                alert('請輸入玩家名稱');
+                return;
+            }
+
+            const roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+            gameState.playerName = playerName;
+            
+            socket.emit('joinPrivateRoom', { 
+                roomCode: roomCode,
+                playerData: { name: playerName }
+            });
+        }
+
+        function cancelWaiting() {
+            socket.disconnect();
+            socket.connect();
+            showScreen('main-menu');
+        }
+
+        function updateRoomInfo(gameStateData) {
+            const roomInfo = document.getElementById('room-info');
+            roomInfo.innerHTML = `
+                <div style="text-align: center;">
+                    <p><strong>房間ID:</strong> ${gameStateData.roomId}</p>
+                    <p><strong>玩家數量:</strong> ${gameStateData.players.length}/2</p>
+                </div>
+            `;
+            updateRoomStatus(gameStateData);
+        }
+
+        function updateRoomStatus(gameStateData) {
+            const roomStatus = document.getElementById('room-status');
+            roomStatus.innerHTML = gameStateData.players.map(player => `
+                <div class="player-status ${player.isReady ? 'ready' : 'not-ready'}">
+                    <div><strong>${player.name}</strong></div>
+                    <div>準備: ${player.isReady ? '✓' : '✗'}</div>
+                    <div>規則: ${player.rulesConfirmed ? '✓' : '✗'}</div>
+                    <div>下注: ${player.wagerConfirmed ? '✓' : '✗'}</div>
+                </div>
+            `).join('');
+        }
+
+        function playerReady() {
+            socket.emit('playerReady');
+            document.getElementById('ready-btn').disabled = true;
+            document.getElementById('ready-btn').textContent = '已準備 ✓';
+        }
+
+        function selectGameMode(mode) {
+            gameState.gameMode = mode;
+            document.querySelectorAll('.mode-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('selected');
+        }
+
+        function confirmRules() {
+            socket.emit('confirmRules');
+            hideModal('rules-modal');
+        }
+
+        function selectWager(amount) {
+            gameState.selectedWager = amount;
+            document.querySelectorAll('.wager-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            document.querySelector(`[data-wager="${amount}"]`).classList.add('selected');
+        }
+
+        function confirmWager() {
+            socket.emit('confirmWager', {
+                wagerAmount: gameState.selectedWager,
+                gameMode: gameState.gameMode
+            });
+            hideModal('wager-modal');
+        }
+
+        function selectSlot(index) {
+            if (!gameState.isMyTurn) return;
+            
+            gameState.selectedSlot = index;
+            document.querySelectorAll('.marble-slot').forEach(slot => {
+                slot.style.borderColor = 'var(--border-color)';
+            });
+            document.querySelector(`[data-index="${index}"]`).style.borderColor = 'var(--accent-blue)';
+        }
+
+        function selectColor(color) {
+            gameState.selectedColor = color;
+            document.querySelectorAll('.color-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            document.querySelector(`[data-color="${color}"]`).classList.add('selected');
+
+            if (gameState.selectedSlot !== null) {
+                placeColor(gameState.selectedSlot, color);
+            }
+        }
+
+        function placeColor(slotIndex, color) {
+            gameState.currentGuess[slotIndex] = color;
+            const slot = document.querySelector(`[data-index="${slotIndex}"]`);
+            slot.className = `marble-slot filled color-${color}`;
+            slot.style.borderColor = 'white';
+            
+            updateSubmitButton();
+        }
+
+        function updateSubmitButton() {
+            const submitBtn = document.getElementById('submit-guess');
+            const isComplete = gameState.currentGuess.every(color => color !== null);
+            submitBtn.disabled = !isComplete || !gameState.isMyTurn;
+        }
+
+        function clearGuess() {
+            gameState.currentGuess = new Array(6).fill(null);
+            gameState.selectedSlot = null;
+            gameState.selectedColor = null;
+            
+            document.querySelectorAll('.marble-slot').forEach(slot => {
+                slot.className = 'marble-slot';
+                slot.style.borderColor = 'var(--border-color)';
+            });
+            
+            document.querySelectorAll('.color-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            
+            updateSubmitButton();
+        }
+
+        function clearCurrentGuess() {
+            clearGuess();
+        }
+
+        function submitGuess() {
+            if (!gameState.isMyTurn || gameState.currentGuess.includes(null)) {
+                return;
+            }
+
+            socket.emit('makeGuess', gameState.currentGuess);
+        }
+
+        function updateGameState(gameStateData) {
+            const currentPlayer = gameStateData.players.find(p => p.name === gameState.playerName);
+            const opponent = gameStateData.players.find(p => p.name !== gameState.playerName);
+            
+            document.getElementById('current-player').textContent = currentPlayer?.name || '玩家1';
+            document.getElementById('opponent-player').textContent = `vs ${opponent?.name || '玩家2'}`;
+            
+            gameState.isMyTurn = gameStateData.currentTurn === socket.id;
+            updateSubmitButton();
+        }
+
+        function updateTurnIndicator(gameStateData) {
+            const turnIndicator = document.getElementById('turn-indicator');
+            
+            if (gameState.isMyTurn) {
+                turnIndicator.textContent = '輪到你了！';
+                turnIndicator.style.borderColor = 'var(--accent-green)';
+                turnIndicator.style.color = 'var(--accent-green)';
+            } else {
+                turnIndicator.textContent = '等待對手...';
+                turnIndicator.style.borderColor = 'var(--accent-blue)';
+                turnIndicator.style.color = 'var(--text-primary)';
+            }
+
+            if (gameStateData.gameMode === 'competitive' && gameState.isMyTurn) {
+                startTimer();
+            } else {
+                stopTimer();
+            }
+        }
+
+        function startTimer() {
+            gameState.timeLeft = 90;
+            const timerDisplay = document.getElementById('timer-display');
+            timerDisplay.style.display = 'block';
+            
+            gameState.timer = setInterval(() => {
+                gameState.timeLeft--;
+                timerDisplay.textContent = gameState.timeLeft;
+                
+                if (gameState.timeLeft <= 10) {
+                    timerDisplay.style.color = 'var(--accent-red)';
+                } else if (gameState.timeLeft <= 30) {
+                    timerDisplay.style.color = '#ffc107';
+                } else {
+                    timerDisplay.style.color = 'var(--accent-green)';
+                }
+                
+                if (gameState.timeLeft <= 0) {
+                    stopTimer();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (gameState.timer) {
+                clearInterval(gameState.timer);
+                gameState.timer = null;
+            }
+            document.getElementById('timer-display').style.display = 'none';
+        }
+
+        function updateGuessHistory(guessData) {
+            const historyContainer = document.getElementById('guess-history');
+            
+            if (historyContainer.children.length === 1 && 
+                historyContainer.children[0].textContent.includes('還沒有猜測記錄')) {
+                historyContainer.innerHTML = '';
+            }
+
+            const guessEntry = document.createElement('div');
+            guessEntry.className = 'guess-entry';
+            
+            const isMyGuess = guessData.player === gameState.playerName;
+            const playerLabel = isMyGuess ? '你' : '對手';
+            
+            guessEntry.innerHTML = `
+                <div>
+                    <strong>${playerLabel}的猜測:</strong>
+                    <div class="guess-colors">
+                        ${guessData.guess.map(color => 
+                            `<div class="guess-marble color-${color}"></div>`
+                        ).join('')}
+                    </div>
+                </div>
+                <div class="guess-result">${guessData.result.a}A ${guessData.result.b}B</div>
+            `;
+            
+            historyContainer.appendChild(guessEntry);
+            historyContainer.scrollTop = historyContainer.scrollHeight;
+        }
+
+        function showGameEndModal(gameResult) {
+            const modal = document.getElementById('game-end-modal');
+            const title = document.getElementById('game-result-title');
+            const content = document.getElementById('game-result-content');
+            
+            const isWinner = gameResult.winner.name === gameState.playerName;
+            
+            if (isWinner) {
+                title.textContent = '🎉 你贏了！';
+                title.style.color = 'var(--accent-green)';
+            } else {
+                title.textContent = '😔 你輸了';
+                title.style.color = 'var(--accent-red)';
+            }
+            
+            content.innerHTML = `
+                <div style="text-align: center;">
+                    <p><strong>獲勝者:</strong> ${gameResult.winner.name}</p>
+                    <p><strong>失敗者:</strong> ${gameResult.loser.name}</p>
+                    <h3 style="margin-top: 1.5rem; color: var(--accent-blue);">密碼揭曉:</h3>
+                    ${gameResult.secrets.map(secret => `
+                        <div style="margin: 1rem 0;">
+                            <strong>${secret.playerName}的密碼:</strong>
+                            <div style="display: flex; justify-content: center; gap: 0.25rem; margin-top: 0.5rem;">
+                                ${secret.secret.map(color => 
+                                    `<div class="guess-marble color-${color}"></div>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+            
+            showModal('game-end-modal');
+        }
+
+        function returnToMenu() {
+            hideAllModals();
+            showScreen('main-menu');
+            stopTimer();
+            clearGuess();
+            
+            if (socket) {
+                socket.disconnect();
+                socket.connect();
+            }
+        }
+
+        function playAgain() {
+            hideAllModals();
+            startMatchmaking();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeSocket();
+        });
+    </script>
+</body>
+</html>
